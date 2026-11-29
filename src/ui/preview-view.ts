@@ -14,7 +14,16 @@ import type { Workspace } from '../fs/workspace.ts';
 import { el, iconButton } from '../lib/dom';
 import { icon } from '../lib/icons';
 import { DEFAULT_MEDIA_ADJUSTMENTS, type MediaAdjustments, mediaKind } from '../lib/media';
-import { type Clip, clipEnd, formatTimecode, type TimelineDoc, timelineDuration } from '../lib/timeline';
+import { MediaUrlCache } from '../lib/media-urls.ts';
+import {
+  activeClip,
+  activeMediaClips,
+  advancePlayhead,
+  clampPlayhead,
+  clipTarget,
+  shouldRender,
+} from '../lib/preview-state.ts';
+import { type Clip, formatTimecode, type TimelineDoc, timelineDuration } from '../lib/timeline';
 
 export interface PreviewViewOptions {
   workspace: Workspace;
@@ -49,9 +58,7 @@ export class PreviewView {
 
   private readonly images = new Map<string, HTMLImageElement>();
   private readonly elements = new Map<string, HTMLMediaElement>();
-  private readonly blobUrls = new Map<string, string>();
-  private readonly pending = new Set<string>();
-  private readonly missing = new Set<string>();
+  private readonly urls = new MediaUrlCache();
 
   constructor(private readonly options: PreviewViewOptions) {
     this.canvas = el('canvas', {
@@ -153,7 +160,7 @@ export class PreviewView {
     }
     const duration = timelineDuration(doc);
     if (this.playheadMs > duration) this.playheadMs = duration;
-    this.missing.clear();
+    this.urls.clearMissing();
     if (this.active || this.playing) {
       this.renderFrame();
       this.syncPlayback(this.playing);
@@ -176,7 +183,7 @@ export class PreviewView {
   /** Moves the monitor, e.g. when the timeline playhead is scrubbed. */
   setPlayhead(ms: number): void {
     const duration = this.doc ? timelineDuration(this.doc) : 0;
-    const next = Math.max(0, Math.min(duration, Math.round(ms)));
+    const next = clampPlayhead(ms, duration);
     if (Math.abs(this.playheadMs - next) < 1.5) return;
     this.playheadMs = next;
     if (this.active || this.playing) {
@@ -219,8 +226,7 @@ export class PreviewView {
     this.disposed = true;
     this.pause();
     this.clearMedia();
-    for (const url of this.blobUrls.values()) URL.revokeObjectURL(url);
-    this.blobUrls.clear();
+    this.urls.revokeAll();
     this.images.clear();
   }
 
@@ -302,21 +308,14 @@ export class PreviewView {
     const duration = timelineDuration(doc);
     const delta = now - this.lastTick;
     this.lastTick = now;
-    const next = this.playheadMs + delta;
-    if (next >= duration) {
-      if (this.loop && duration > 0) {
-        this.playheadMs = 0;
-      } else {
-        this.playheadMs = duration;
-        this.renderFrame();
-        this.pause();
-        this.options.onSeek(this.playheadMs);
-        return;
-      }
-    } else {
-      this.playheadMs = next;
-    }
+    const next = advancePlayhead(this.playheadMs, delta, duration, this.loop);
+    this.playheadMs = next.ms;
     this.renderFrame();
+    if (next.ended) {
+      this.pause();
+      this.options.onSeek(this.playheadMs);
+      return;
+    }
     this.syncPlayback(true);
     this.updateTransport();
     this.options.onSeek(this.playheadMs);
@@ -327,7 +326,7 @@ export class PreviewView {
   // Compositing
   // ------------------------------------------------------------
   private renderFrame(): void {
-    if (this.disposed || (!this.active && !this.playing)) return;
+    if (!shouldRender(this.active, this.playing, this.disposed)) return;
     const ctx = this.ctx;
     const width = this.canvas.width;
     const height = this.canvas.height;
@@ -404,8 +403,8 @@ export class PreviewView {
   }
 
   private prepareImage(path: string): void {
-    if (this.images.has(path) || this.missing.has(path)) return;
-    const url = this.blobUrls.get(path);
+    if (this.images.has(path) || this.urls.isBusy(path)) return;
+    const url = this.urls.get(path);
     if (!url) {
       void this.loadUrl(path);
       return;
@@ -420,7 +419,7 @@ export class PreviewView {
   private ensureMedia(clip: Clip, kind: 'video' | 'audio'): HTMLMediaElement | null {
     const existing = this.elements.get(clip.id);
     if (existing) return existing;
-    const url = this.blobUrls.get(clip.path);
+    const url = this.urls.get(clip.path);
     if (!url) {
       void this.loadUrl(clip.path);
       return null;
@@ -468,13 +467,8 @@ export class PreviewView {
     const doc = this.doc;
     if (!doc) return;
     const active = new Map<string, { clip: Clip; kind: 'video' | 'audio' }>();
-    for (const track of doc.tracks) {
-      for (const clip of track.clips) {
-        if (clip.startMs <= this.playheadMs && this.playheadMs < clipEnd(clip)) {
-          const kind = mediaKind(clip.path);
-          if (kind === 'video' || kind === 'audio') active.set(clip.id, { clip, kind });
-        }
-      }
+    for (const { clip, kind } of activeMediaClips(doc, this.playheadMs)) {
+      active.set(clip.id, { clip, kind });
     }
     for (const [id, element] of this.elements) {
       if (active.has(id)) continue;
@@ -503,21 +497,16 @@ export class PreviewView {
   }
 
   private async loadUrl(path: string): Promise<string | null> {
-    const cached = this.blobUrls.get(path);
+    const cached = this.urls.get(path);
     if (cached) return cached;
-    if (this.pending.has(path) || this.missing.has(path)) return null;
-    this.pending.add(path);
+    if (!this.urls.begin(path)) return null;
     try {
       const blob = await this.options.workspace.readBlob(path);
-      if (!blob) {
-        this.missing.add(path);
-        return null;
-      }
-      const url = URL.createObjectURL(blob);
-      this.blobUrls.set(path, url);
-      return url;
+      return this.urls.resolve(path, blob);
+    } catch {
+      this.urls.abort(path);
+      return null;
     } finally {
-      this.pending.delete(path);
       if (!this.disposed) this.renderFrame();
     }
   }
@@ -540,17 +529,6 @@ export class PreviewView {
     this.playButton.setAttribute('aria-label', this.playing ? 'Pause' : 'Play');
     this.host.classList.toggle('is-playing', this.playing);
   }
-}
-
-function activeClip(clips: readonly Clip[], ms: number): Clip | null {
-  for (const clip of clips) {
-    if (clip.startMs <= ms && ms < clipEnd(clip)) return clip;
-  }
-  return null;
-}
-
-function clipTarget(clip: Clip, ms: number): number {
-  return Math.max(0, clip.inMs + (ms - clip.startMs)) / 1000;
 }
 
 function isReady(node: HTMLImageElement | HTMLVideoElement): boolean {

@@ -7,9 +7,19 @@
  * timeline document, exactly like the media preview used to do.
  */
 
+import {
+  ADJUSTMENT_MAX,
+  ADJUSTMENT_MIN,
+  type AdjustableKey,
+  editAdjustment,
+  flipAdjustment,
+  resetAdjustments,
+  resolveAdjustments,
+  rotateAdjustment,
+} from '../lib/adjustment-state.ts';
 import { el, formatBytes, iconButton } from '../lib/dom';
 import { icon } from '../lib/icons';
-import { DEFAULT_MEDIA_ADJUSTMENTS, type MediaAdjustments, type MediaKind, mediaKind } from '../lib/media';
+import { type MediaAdjustments, type MediaKind, mediaKind } from '../lib/media';
 
 export interface InspectorSource {
   path: string;
@@ -27,7 +37,6 @@ export interface InspectorOptions {
   onAdjustmentsChange: (path: string, adjustments: MediaAdjustments) => void;
 }
 
-type AdjustableKey = 'brightness' | 'contrast' | 'saturation';
 type Tab = 'adjust' | 'details';
 
 const ADJUSTMENT_CONTROLS: Array<{ key: AdjustableKey; label: string }> = [
@@ -35,9 +44,6 @@ const ADJUSTMENT_CONTROLS: Array<{ key: AdjustableKey; label: string }> = [
   { key: 'contrast', label: 'Contrast' },
   { key: 'saturation', label: 'Saturation' },
 ];
-
-const MIN_VALUE = 0;
-const MAX_VALUE = 200;
 
 interface Control {
   range: HTMLInputElement;
@@ -60,7 +66,7 @@ export class InspectorView {
 
   private currentPath: string | null = null;
   private currentKind: MediaKind | null = null;
-  private adjustments: MediaAdjustments = { ...DEFAULT_MEDIA_ADJUSTMENTS };
+  private adjustments: MediaAdjustments = resetAdjustments();
   private detailSource: InspectorSource | null = null;
   private tab: Tab = 'adjust';
 
@@ -116,7 +122,7 @@ export class InspectorView {
     this.currentPath = source.path;
     this.currentKind = kind;
     this.detailSource = source;
-    this.adjustments = { ...DEFAULT_MEDIA_ADJUSTMENTS, ...source.adjustments };
+    this.adjustments = resolveAdjustments(source.adjustments);
     this.title.textContent = source.path.split('/').pop() ?? source.path;
     this.title.title = source.path;
     this.empty.classList.add('hidden');
@@ -132,7 +138,7 @@ export class InspectorView {
     this.currentPath = null;
     this.currentKind = null;
     this.detailSource = null;
-    this.adjustments = { ...DEFAULT_MEDIA_ADJUSTMENTS };
+    this.adjustments = resetAdjustments();
     this.title.textContent = 'Inspector';
     this.title.title = '';
     this.empty.classList.remove('hidden');
@@ -146,7 +152,7 @@ export class InspectorView {
   /** Mirrors adjustments changed elsewhere (e.g. the media preview). */
   setAdjustments(path: string, adjustments: Partial<MediaAdjustments>): void {
     if (this.currentPath !== path) return;
-    this.adjustments = { ...DEFAULT_MEDIA_ADJUSTMENTS, ...adjustments };
+    this.adjustments = resolveAdjustments(adjustments);
     this.syncControls();
   }
 
@@ -169,8 +175,8 @@ export class InspectorView {
         class: 'inspector-range',
         type: 'range',
         attrs: {
-          min: String(MIN_VALUE),
-          max: String(MAX_VALUE),
+          min: String(ADJUSTMENT_MIN),
+          max: String(ADJUSTMENT_MAX),
           step: '1',
           value: '100',
           'aria-label': control.label,
@@ -191,8 +197,8 @@ export class InspectorView {
         class: 'inspector-number',
         type: 'number',
         attrs: {
-          min: String(MIN_VALUE),
-          max: String(MAX_VALUE),
+          min: String(ADJUSTMENT_MIN),
+          max: String(ADJUSTMENT_MAX),
           step: '0.1',
           value: '100',
           'aria-label': `${control.label} value`,
@@ -253,8 +259,7 @@ export class InspectorView {
   }
 
   private setValue(key: AdjustableKey, value: number): void {
-    const next = clamp(value, MIN_VALUE, MAX_VALUE);
-    this.adjustments = { ...this.adjustments, [key]: next };
+    this.adjustments = editAdjustment(this.adjustments, key, value);
     this.syncControl(key);
     this.emit();
   }
@@ -272,18 +277,17 @@ export class InspectorView {
   }
 
   private rotate(): void {
-    const next = ((this.adjustments.rotate + 90) % 360) as MediaAdjustments['rotate'];
-    this.adjustments = { ...this.adjustments, rotate: next };
+    this.adjustments = rotateAdjustment(this.adjustments);
     this.emit();
   }
 
   private flip(): void {
-    this.adjustments = { ...this.adjustments, flip: !this.adjustments.flip };
+    this.adjustments = flipAdjustment(this.adjustments);
     this.emit();
   }
 
   private reset(): void {
-    this.adjustments = { ...DEFAULT_MEDIA_ADJUSTMENTS };
+    this.adjustments = resetAdjustments();
     this.syncControls();
     this.emit();
   }
@@ -320,10 +324,6 @@ export class InspectorView {
       ...rows.flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { text: value })]),
     );
   }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, Number.isFinite(value) ? value : min));
 }
 
 function formatValue(value: number): string {
