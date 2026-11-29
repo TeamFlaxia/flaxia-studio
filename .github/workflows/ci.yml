@@ -6,13 +6,53 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: '22'
           cache: npm
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  e2e:
+    # Keep lint -> typecheck -> test -> build as the gate before browser E2E.
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Start preview server and run E2E
+        run: |
+          set -euo pipefail
+          npm run preview -- --host localhost --port 4173 > "$RUNNER_TEMP/studio-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for _ in $(seq 1 30); do
+            # Same URL the E2E script uses: Vite binds `localhost` (IPv6 here).
+            if curl -fsS http://localhost:4173/ > /dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$preview_pid" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::Preview server did not become ready on port 4173"
+            cat "$RUNNER_TEMP/studio-preview.log"
+            exit 1
+          fi
+          node scripts/e2e.mjs
