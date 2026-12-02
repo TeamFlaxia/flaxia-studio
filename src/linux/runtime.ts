@@ -223,7 +223,12 @@ function collectFiles(mem: MemoryFs, root: string): LinuxFile[] {
       if (rel === '.flaxia' || rel.startsWith('.flaxia/')) continue;
       if (entry.type === 'dir') walk(full, rel);
       else if (entry.type === 'file') {
-        const bytes = mem.readFile(full);
+        let bytes: Uint8Array;
+        try {
+          bytes = mem.readFile(full);
+        } catch {
+          continue;
+        }
         if (isUtf8Text(bytes)) files.push({ path: rel, content: new TextDecoder().decode(bytes) });
         else files.push({ path: rel, content: bytesToBase64(bytes), binary: true });
       }
