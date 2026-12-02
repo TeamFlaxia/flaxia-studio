@@ -16,7 +16,7 @@ import type { Workspace } from '../fs/workspace';
 
 /** NextraOS: Debian 13 aarch64 + gcc/git/python3, served same-origin. Built in TeamFlaxia/unkernel. */
 export const NEXTRAOS_DISTRO_URL = `${import.meta.env.BASE_URL}nextra.erofs`;
-const WORKSPACE_MOUNT = '/workspace';
+const WORKSPACE_MOUNT = '/workspace'; // guest mount point; mem root '/' maps to it
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 
 export type LinuxState = 'idle' | 'loading' | 'ready' | 'running' | 'error';
@@ -143,7 +143,7 @@ export class LinuxRuntime {
       this.setState('ready', this.label, 'Ready · NextraOS');
     }
     return {
-      files: collectFiles(mem, WORKSPACE_MOUNT),
+      files: collectFiles(mem, '/'),
       exitCode,
       durationMs: Math.round(performance.now() - startedAt),
     };
@@ -190,16 +190,15 @@ async function pump(stream: ReadableStream<Uint8Array>, onOutput: (text: string)
 }
 
 async function syncWorkspaceToGuest(mem: MemoryFs, workspace?: Workspace): Promise<void> {
-  mem.rm(WORKSPACE_MOUNT, { recursive: true, force: true });
-  mem.mkdirp(WORKSPACE_MOUNT);
+  for (const entry of mem.readdir('/')) mem.rm(`/${entry.name}`, { recursive: true, force: true });
   if (!workspace) return;
   for (const path of workspace.filePaths()) {
     const entry = workspace.get(path);
     if (entry?.type !== 'file') continue;
-    const target = `${WORKSPACE_MOUNT}/${path}`;
+    const target = `/${path}`;
     if (entry.binary) {
       const bytes = await workspace.readBinary(path);
-      mem.writeFile(target, bytes ?? new Uint8Array(0));
+      mem.writeFile(target, bytes ?? new Uint8Array(0), { mode: 0o755 });
     } else {
       mem.writeFile(target, entry.content ?? '');
     }

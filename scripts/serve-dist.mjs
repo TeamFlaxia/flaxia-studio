@@ -99,6 +99,35 @@ createServer((req, res) => {
   }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Type', types[extname(file)] ?? 'application/octet-stream');
+  // unkernel reads distro images lazily with HTTP Range; advertise + honor it.
+  const size = statSync(file).size;
+  res.setHeader('Accept-Ranges', 'bytes');
+  const range = req.headers.range;
+  const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
+  if (match && (match[1] || match[2])) {
+    let start;
+    let end;
+    if (match[1] === '') {
+      const suffix = Number(match[2]);
+      start = Math.max(0, size - suffix);
+      end = size - 1;
+    } else {
+      start = Number(match[1]);
+      end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+    }
+    if (start > end || start >= size) {
+      res.setHeader('Content-Range', `bytes */${size}`);
+      res.writeHead(416);
+      res.end();
+      return;
+    }
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+    res.setHeader('Content-Length', String(end - start + 1));
+    res.writeHead(206);
+    createReadStream(file, { start, end }).pipe(res);
+    return;
+  }
+  res.setHeader('Content-Length', String(size));
   res.writeHead(200);
   createReadStream(file).pipe(res);
 }).listen(port, () => console.log(`serving ${root} on http://localhost:${port}`));

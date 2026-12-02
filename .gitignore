@@ -1,9 +1,8 @@
 node_modules/
 dist/
-public/linux/*.wasm
-public/linux/*.gz
-public/linux/*.json
-!public/linux/.gitkeep
+# NextraOS image is a sub-service artifact (TeamFlaxia/nextraos), served same-origin at build time
+public/nextra.erofs
+public/nextra.ext4
 .DS_Store
 *.local
 .env

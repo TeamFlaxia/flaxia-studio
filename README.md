@@ -42,8 +42,8 @@ npm run dev
 Open <http://localhost:4173>.
 
 The editor works immediately. The Linux panel needs **NextraOS** (`nextra.erofs`, Debian 13 aarch64 + gcc),
-built in [TeamFlaxia/unkernel](https://github.com/TeamFlaxia/unkernel)
-(`guest/build.sh distro nextra`) and hosted same-origin at `nextra.erofs`. See
+built in the **[TeamFlaxia/nextraos](https://github.com/TeamFlaxia/nextraos)**
+sub-service (not Flaxia proper) and hosted same-origin at `nextra.erofs`. See
 [`docs/linux-image.md`](docs/linux-image.md). Requires JSPI; no server.
 
 Then click **Boot Linux** in the top bar, or run `boot` in the terminal.

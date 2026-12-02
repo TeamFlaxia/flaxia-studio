@@ -60,7 +60,7 @@ await run('./a.out');
 
 const files = await page.evaluate(async () => {
   const db = await new Promise((resolve, reject) => {
-    const request = indexedDB.open('flaxia-studio', 1);
+    const request = indexedDB.open('flaxia-studio');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });

@@ -10,7 +10,7 @@ upstream, never a wrapper, no container2wasm compatibility.
 - **unkernel**: real Linux 7.x kernel compiled to a single `unkernel.wasm`
   (native wasm, real MMU, ext4/overlayfs, TCP/IP). Only **aarch64** user
   programs are emulated (kwemu + wasm JIT).
-- **NextraOS** (`nextra.erofs`, source `guest/distro/nextra` in the fork):
+- **NextraOS** (`nextra.erofs`, source `TeamFlaxia/nextraos`):
   **Debian 13 (trixie) aarch64** + `build-essential`, `gcc`, `g++`, `make`,
   `binutils`, `python3`, `python3-pip`, `git`, `pkg-config`, plus unkernel's
   base (curl, wget, sudo, procps, …). Offline; no network passed.
@@ -29,16 +29,17 @@ upstream, never a wrapper, no container2wasm compatibility.
 
 ## Producing `nextra.erofs`
 
-Built in **TeamFlaxia/unkernel** (not here):
+Built in **TeamFlaxia/nextraos** (sub-service, not Flaxia/Flaxia Studio/unkernel):
 
 ```sh
-kernel/build.sh base
-guest/build.sh distro nextra      # -> nextra.erofs + distros.json
+# in TeamFlaxia/nextraos
+UNKERNEL_DIR=../unkernel ./build.sh   # -> nextra.erofs
 ```
 
-Host `nextra.erofs` **same-origin** at `${BASE_URL}nextra.erofs` (or
-CORS/CORP-enabled + Range). The kernel `unkernel.wasm` ships in the `unkernel`
-package and is emitted as a same-origin asset.
+Host `nextra.erofs` **same-origin** at `${BASE_URL}nextra.erofs` with **HTTP
+Range** support (or CORS/CORP + Range). `scripts/serve-dist.mjs` serves Range.
+The kernel `unkernel.wasm` ships in the `unkernel` package and is emitted as a
+same-origin asset.
 
 ## Workspace
 
