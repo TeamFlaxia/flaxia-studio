@@ -143,7 +143,6 @@ export class App implements ShellHostish {
   private cursor = { line: 1, column: 1, selected: 0 };
   private outputLines: Array<{ time: string; message: string }> = [];
   private saveTimers = new Map<string, number>();
-  private warnedApkCors = false;
   private lastLinuxStatus: LinuxStatus;
   private linuxUnsubscribe: (() => void) | null = null;
   private activeView: 'editor' | 'play' | 'media' | 'preview' = 'editor';
@@ -211,8 +210,6 @@ export class App implements ShellHostish {
         this.previewView.refresh();
       },
     });
-    this.linux.setManifestUrl(this.settings.linuxManifestUrl);
-    this.linux.setNetworkEnabled(this.settings.linuxNetwork);
   }
 
   static async create(): Promise<App> {
@@ -271,7 +268,6 @@ export class App implements ShellHostish {
     this.showWelcome();
     this.render();
     this.log('Flaxia Studio ready. Workspace is stored in IndexedDB.');
-    this.log(`Linux manifest: ${this.settings.linuxManifestUrl}`);
     window.setTimeout(() => this.shell.fit(), 80);
   }
 
@@ -480,7 +476,7 @@ export class App implements ShellHostish {
         class: 'vm-pill',
         type: 'button',
         dataset: { state: 'idle' },
-        title: 'Boot Linux (container2wasm)',
+        title: 'Boot Linux (NextraOS · unkernel)',
         on: { click: () => void this.bootLinux() },
       },
       [el('span', { class: 'vm-dot' }), el('span', { class: 'vm-pill-label', text: 'Linux' })],
@@ -843,9 +839,8 @@ export class App implements ShellHostish {
     this.sidebarBody.replaceChildren();
     const status = this.lastLinuxStatus;
     const card = el('div', { class: 'sidebar-section' });
-    const image = status.image;
     card.append(
-      el('div', { class: 'sidebar-section-label', text: 'Container' }),
+      el('div', { class: 'sidebar-section-label', text: 'NextraOS' }),
       el('div', { class: 'linux-card' }, [
         el('div', { class: 'linux-card-head' }, [
           el('span', { class: 'linux-card-title', text: status.label }),
@@ -862,12 +857,7 @@ export class App implements ShellHostish {
               }),
             ])
           : null,
-        image
-          ? el('div', {
-              class: 'linux-card-meta',
-              text: `${image.version} · ${image.chunks} chunks · ${formatBytes(image.totalBytes)}`,
-            })
-          : el('div', { class: 'linux-card-meta', text: 'No image manifest loaded yet.' }),
+        el('div', { class: 'linux-card-meta', text: 'NextraOS · Debian 13 aarch64 · unkernel' }),
         el('div', { class: 'linux-card-head' }, [
           el(
             'button',
@@ -879,15 +869,6 @@ export class App implements ShellHostish {
             },
             [icon('power', 14), status.state === 'ready' ? 'Restart check' : 'Boot Linux'],
           ),
-          el(
-            'button',
-            {
-              class: 'btn',
-              type: 'button',
-              on: { click: () => void this.clearLinuxCache() },
-            },
-            [icon('trash', 14), 'Cache'],
-          ),
         ]),
       ]),
     );
@@ -897,24 +878,11 @@ export class App implements ShellHostish {
       el('div', { class: 'linux-card-meta', text: `${this.workspace.filePaths().length} files · IndexedDB` }),
       el('div', {
         class: 'linux-card-meta',
-        text: 'Linux mounts the workspace at /workspace. Text files are synced after each command.',
+        text: 'Linux (unkernel) mounts the workspace at /workspace. Changes sync after each command.',
       }),
     ]);
 
-    const help = el('div', { class: 'sidebar-section' }, [
-      el('div', { class: 'sidebar-section-label', text: 'Manifest' }),
-      el('div', { class: 'linux-card-meta mono', text: this.settings.linuxManifestUrl }),
-      el(
-        'button',
-        {
-          class: 'btn',
-          type: 'button',
-          on: { click: () => void this.openSettings() },
-        },
-        [icon('settings', 14), 'Change in Settings'],
-      ),
-    ]);
-    this.sidebarBody.append(card, info, help);
+    this.sidebarBody.append(card, info);
   }
 
   private renderLinuxCard(): void {
@@ -1146,7 +1114,7 @@ export class App implements ShellHostish {
       {
         icon: 'container',
         title: 'Boot Linux',
-        desc: 'Run a container2wasm Debian image in this tab',
+        desc: 'Run NextraOS (Debian 13 aarch64) on unkernel in this tab',
         run: () => void this.bootLinux(),
       },
     ];
@@ -1176,7 +1144,7 @@ export class App implements ShellHostish {
         el('span', {}, [el('kbd', { class: 'kbd', text: modShortcut('Shift+Enter') }), 'Test Play']),
         el('span', {}, [el('kbd', { class: 'kbd', text: modShortcut('S') }), 'Save']),
         el('span', {}, [el('kbd', { class: 'kbd', text: modShortcut('`') }), 'Terminal']),
-        el('span', { text: 'Workspace: IndexedDB · Preview: sandboxed · Linux: container2wasm' }),
+        el('span', { text: 'Workspace: IndexedDB · Preview: sandboxed · Linux: unkernel' }),
       ]),
     ]);
     this.welcome.replaceChildren(inner);
@@ -2207,7 +2175,7 @@ export class App implements ShellHostish {
   async bootLinux(): Promise<void> {
     if (this.lastLinuxStatus.state === 'loading' || this.lastLinuxStatus.state === 'running') return;
     this.showTerminal();
-    this.shell.writeLine('\x1b[38;2;100;116;139m[linux] starting container2wasm image…\x1b[0m');
+    this.shell.writeLine('\x1b[38;2;100;116;139m[linux] starting NextraOS (unkernel)…\x1b[0m');
     this.log('Booting Linux…');
     try {
       const result = await this.linux.boot((text) => this.shell.writeLine(text.trimEnd()), this.workspace);
@@ -2227,16 +2195,6 @@ export class App implements ShellHostish {
     onOutput: (text: string) => void,
   ): Promise<{ exitCode: number; durationMs: number }> {
     this.log(`$ ${command}`);
-    const network =
-      this.settings.linuxNetwork &&
-      /(https?:\/\/|\b(apk|pip3?|npm|yarn|pnpm)\b|\b(curl|wget)\b)/.test(command);
-    if (network && /\bapk\s+(add|update|upgrade)\b/.test(command) && !this.warnedApkCors) {
-      this.warnedApkCors = true;
-      const message =
-        'Alpine package repositories do not send CORS headers, so the browser Fetch proxy cannot download them. Use the Full image (gcc/git included) or build packages into the image.';
-      this.log(message);
-      toast('apk is blocked by CORS', message, 'warning', 9000);
-    }
     const result = await this.linux.run(
       command,
       cwd,
@@ -2245,26 +2203,14 @@ export class App implements ShellHostish {
         this.log(text.replace(/\r?\n$/, ''));
       },
       this.workspace,
-      network,
     );
     await this.syncGuestFiles(result.files);
     this.log(`Linux exited ${result.exitCode} in ${result.durationMs} ms.`);
-    if (network && result.exitCode !== 0) {
-      this.log(
-        'Network hint: third-party hosts must allow this page with CORS. apk/pip mirrors usually do not; use the Full image or a server-side allowlisted proxy.',
-      );
-    }
     return result;
   }
 
   linuxReady(): boolean {
     return this.linux.isReady();
-  }
-
-  async clearLinuxCache(): Promise<void> {
-    await this.linux.clearCache();
-    this.log('Cleared the Linux image cache.');
-    toast('Cache cleared', 'The next boot downloads the image again.', 'info');
   }
 
   private async syncGuestFiles(
@@ -2519,17 +2465,10 @@ export class App implements ShellHostish {
       },
       {
         id: 'linux.boot',
-        label: 'Linux: Boot container2wasm Image',
+        label: 'Linux: Boot NextraOS',
         group: 'Linux',
         icon: 'container',
         run: () => void this.bootLinux(),
-      },
-      {
-        id: 'linux.cache',
-        label: 'Linux: Clear Image Cache',
-        group: 'Linux',
-        icon: 'trash',
-        run: () => void this.clearLinuxCache(),
       },
       {
         id: 'linux.panel',
@@ -2605,44 +2544,6 @@ export class App implements ShellHostish {
         attrs: { value: 'terminal', selected: this.settings.defaultBottomTab === 'terminal' },
       }),
     ]);
-    const normalizeManifest = (value: string) => value.replace(/^\//, '');
-    const manifestOptions = [
-      { value: 'auto', label: 'Auto (production → lite → full)' },
-      { value: 'linux/manifest-lite.json', label: 'Lite — Alpine Python (fast, ~145 MB)' },
-      { value: 'linux/manifest-full.json', label: 'Full — Debian gcc (compile, ~420 MB)' },
-      { value: 'linux/manifest.json', label: 'Production — built Flaxia image' },
-      { value: 'custom', label: 'Custom URL' },
-    ];
-    const currentManifest = normalizeManifest(this.settings.linuxManifestUrl);
-    const knownManifest = manifestOptions.some((option) => option.value === currentManifest);
-    const manifestSelect = el(
-      'select',
-      { class: 'select' },
-      manifestOptions.map((option) =>
-        el('option', {
-          text: option.label,
-          attrs: {
-            value: option.value,
-            selected: option.value === (knownManifest ? currentManifest : 'custom'),
-          },
-        }),
-      ),
-    );
-    const manifest = el('input', {
-      class: 'input',
-      type: 'text',
-      attrs: {
-        value: knownManifest ? '' : currentManifest,
-        placeholder: 'https://…/manifest.json',
-        spellcheck: 'false',
-      },
-    });
-    manifest.disabled = manifestSelect.value !== 'custom';
-    manifestSelect.addEventListener('change', () => {
-      manifest.disabled = manifestSelect.value !== 'custom';
-      if (!manifest.disabled) manifest.focus();
-    });
-
     const switches = new Map<string, HTMLButtonElement>();
     const switchRow = (
       key: string,
@@ -2709,23 +2610,6 @@ export class App implements ShellHostish {
           ),
         ]),
       ]),
-      el('div', { class: 'field' }, [
-        el('span', { class: 'field-label', text: 'Linux (sub-feature)' }),
-        el('div', {}, [
-          switchRow(
-            'linuxNetwork',
-            'Linux network',
-            'Route guest HTTP(S) through the browser Fetch proxy (slow: restarts Linux with DHCP)',
-            this.settings.linuxNetwork,
-          ),
-        ]),
-        manifestSelect,
-        manifest,
-        el('span', {
-          class: 'field-hint',
-          text: 'Auto prefers a production build, then the lightweight Alpine image, then the full Debian gcc image. Paths are relative to this app.',
-        }),
-      ]),
     ]);
 
     const result = await openDialog({
@@ -2747,9 +2631,6 @@ export class App implements ShellHostish {
       autoSave: switches.get('autoSave')?.getAttribute('aria-checked') === 'true',
       minimap: switches.get('minimap')?.getAttribute('aria-checked') === 'true',
       playAutoReload: switches.get('playAutoReload')?.getAttribute('aria-checked') === 'true',
-      linuxManifestUrl:
-        manifestSelect.value === 'custom' ? manifest.value.trim() || 'auto' : manifestSelect.value,
-      linuxNetwork: switches.get('linuxNetwork')?.getAttribute('aria-checked') === 'true',
       defaultBottomTab: bottomTabSelect.value === 'terminal' ? 'terminal' : 'timeline',
     };
     this.settings = next;
@@ -2761,8 +2642,6 @@ export class App implements ShellHostish {
       wordWrap: next.wordWrap,
       minimap: next.minimap,
     });
-    this.linux.setManifestUrl(next.linuxManifestUrl);
-    this.linux.setNetworkEnabled(next.linuxNetwork);
     this.lastLinuxStatus = this.linux.status();
     this.renderStatus();
     this.renderSidebar();

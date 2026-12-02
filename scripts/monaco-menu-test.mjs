@@ -35,8 +35,6 @@ await light.addInitScript(() => {
       wordWrap: false,
       autoSave: true,
       minimap: true,
-      linuxNetwork: false,
-      linuxManifestUrl: 'auto',
     }),
   );
 });
@@ -57,8 +55,6 @@ await dark.addInitScript(() => {
       wordWrap: false,
       autoSave: true,
       minimap: true,
-      linuxNetwork: false,
-      linuxManifestUrl: 'auto',
     }),
   );
 });

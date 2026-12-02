@@ -10,7 +10,6 @@ export interface ShellHost {
   workspace: Workspace;
   openFile(path: string): void;
   bootLinux(): void;
-  clearLinuxCache(): void;
   exportWorkspace(): void;
   linuxReady(): boolean;
   runTestPlay(): void;
@@ -520,7 +519,7 @@ export class StudioShell {
       },
       {
         name: 'boot',
-        summary: 'Boot the container2wasm Linux image',
+        summary: 'Boot the NextraOS Linux image (unkernel)',
         run: () => {
           this.shellHost.bootLinux();
           return 'Requested Linux boot. Watch the VM status pill and the container panel.';
@@ -532,14 +531,6 @@ export class StudioShell {
         run: () => {
           const status = document.querySelector<HTMLElement>('[data-vm-detail]')?.dataset.vmDetail;
           return status ?? 'Linux runtime status unavailable.';
-        },
-      },
-      {
-        name: 'clear-cache',
-        summary: 'Delete the cached Linux image',
-        run: () => {
-          this.shellHost.clearLinuxCache();
-          return 'Cleared the cached Linux image.';
         },
       },
       {

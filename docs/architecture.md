@@ -11,71 +11,58 @@
 │  ├─ Monaco Editor + language workers                         │
 │  ├─ xterm.js terminal                                        │
 │  └─ command palette / explorer / settings                    │
-│            │ postMessage                                    │
-│  Dedicated module worker                                    │
-│  ├─ container2wasm WASI image                               │
-│  ├─ browser_wasi_shim (MIT/Apache, vendored)                │
-│  ├─ PreopenDirectory "/workspace"                           │
-│  └─ text file collect / apply                               │
 └───────────────┬─────────────────────────────────────────────┘
-                │ HTTPS manifest + chunks
+                │ unkernel (TeamFlaxia/unkernel fork)            │
+                │  real Linux kernel → wasm + aarch64 emulation  │
+                │  unkernel.wasm (same-origin) + MemoryFs mount  │
 ┌───────────────▼─────────────────────────────────────────────┐
-│ R2 / static origin                                          │
-│  manifest.json                                              │
-│  chunk-00.wasm.gz … chunk-NN.wasm.gz (each < 25 MB)         │
+│ unkernel kernel worker(s) + MemoryFs "/workspace"           │
+│  NextraOS distro (nextra.erofs, same-origin)                │
 └─────────────────────────────────────────────────────────────┘
+
+Same-origin static origin serves `unkernel.wasm` and `nextra.erofs`.
 ```
 
 ## Modules
 
-| Path                             | Responsibility                                                   |
-| -------------------------------- | ---------------------------------------------------------------- |
-| `src/app.ts`                     | Shell, commands, state, keyboard, workspace/Linux orchestration  |
-| `src/editor/monaco.ts`           | Monaco setup, workers, themes, models, dirty state               |
-| `src/fs/`                        | Path rules, IndexedDB persistence, ZIP import/export             |
-| `src/play/`                      | Test Play policy, URL rewriting, host/shell bridge               |
-| `src/lib/media.ts`               | Media classification, MIME map, duration/size probing            |
-| `src/lib/timeline.ts`            | Timeline document and pure editing operations (trim/split/move)  |
-| `src/ui/inspector.ts`            | Right-hand adjustment inspector (slider + numeric field rows)    |
-| `src/ui/media-view.ts`           | Image/video/audio preview pane                                   |
-| `src/ui/preview-view.ts`         | Canvas program monitor, transport and timeline compositing       |
-| `src/ui/timeline-view.ts`        | Timeline panel: ruler, tracks, playhead, playback                |
-| `src/ui/timeline-store.ts`       | `.flaxia/timeline.json` persistence with debounced saves         |
-| `src/linux/manifest.ts`          | Manifest validation and chunk URL resolution                     |
-| `src/linux/runtime.ts`           | Worker lifecycle, boot, progress, command queue, cache           |
-| `src/terminal/shell.ts`          | xterm shell, local commands, Linux routing                       |
-| `public/linux-runtime/worker.js` | WASI boot, `/workspace` preopen, sync                            |
-| `public/play/runtime.js`         | In-frame runtime: blob registry, asset placeholders, entry write |
-| `src/ui/`                        | Palette, dialogs, toasts, context menu                           |
+| Path                       | Responsibility                                                   |
+| -------------------------- | ---------------------------------------------------------------- |
+| `src/app.ts`               | Shell, commands, state, keyboard, workspace/Linux orchestration  |
+| `src/editor/monaco.ts`     | Monaco setup, workers, themes, models, dirty state               |
+| `src/fs/`                  | Path rules, IndexedDB persistence, ZIP import/export             |
+| `src/play/`                | Test Play policy, URL rewriting, host/shell bridge               |
+| `src/lib/media.ts`         | Media classification, MIME map, duration/size probing            |
+| `src/lib/timeline.ts`      | Timeline document and pure editing operations (trim/split/move)  |
+| `src/ui/inspector.ts`      | Right-hand adjustment inspector (slider + numeric field rows)    |
+| `src/ui/media-view.ts`     | Image/video/audio preview pane                                   |
+| `src/ui/preview-view.ts`   | Canvas program monitor, transport and timeline compositing       |
+| `src/ui/timeline-view.ts`  | Timeline panel: ruler, tracks, playhead, playback                |
+| `src/ui/timeline-store.ts` | `.flaxia/timeline.json` persistence with debounced saves         |
+| `src/linux/runtime.ts`     | Thin glue: boot unkernel, run on `/workspace`, sync back         |
+| `src/terminal/shell.ts`    | xterm shell, local commands, Linux routing                       |
+| `public/play/runtime.js`   | In-frame runtime: blob registry, asset placeholders, entry write |
+| `src/ui/`                  | Palette, dialogs, toasts, context menu                           |
 
-## Persistent session
+## Linux (unkernel)
 
-`LinuxRuntime.boot()` starts a long-lived WASI container running
-`/workspace/.flaxia/session.sh`. The shell reads base64-encoded run scripts from
-a SharedArrayBuffer stdin, executes them in `/tmp/flaxia-work`, and emits a file
-dump marker after each command. `LinuxSession` diffs host changes into the
-session and applies guest changes back to IndexedDB. Network commands still use
-a one-shot container because the guest must boot with DHCP.
-
-JIT is a separate future path: container2wasm's `--to-js` output is a
-QEMU/Emscripten image, not interchangeable with the WASI/Bochs image used here.
+`LinuxRuntime.boot()` boots a single persistent **unkernel** kernel on
+**NextraOS** (`createKernel({ distro })`, no custom worker, no one-shot
+fallback). The workspace is synced into a read-write `MemoryFs` mounted at
+`/workspace`; commands run as `sh -c` in the guest; after each command the mount
+is re-read to sync artifacts (incl. binaries) back to IndexedDB. No networking
+is passed. No custom protocol.
 
 ## Workspace sync
 
-1. `LinuxRuntime.run()` snapshots every text file into `{path, content}`.
-2. The worker builds a nested `Map` and exposes it as a
-   `PreopenDirectory('/workspace', …)`.
-3. container2wasm's guest init mounts it over virtio-9p at `/workspace`.
-4. The command wrapper copies `/workspace` into `/tmp/flaxia-work`, applies
-   `chmod -R u+rwx` (the virtio-9p preopen does not carry POSIX mode bits), runs
-   the command there, then copies the result back.
-5. The worker walks the preopen directory. UTF-8 files are returned as text;
-   everything else is base64-encoded **on the worker boundary** with
-   `binary: true` (≤ 20 MiB each), and the studio stores it as a Blob.
-6. `App.syncGuestFiles()` applies creates/updates/deletes to IndexedDB, stores
+1. `LinuxRuntime.run()` syncs the workspace into a read-write unkernel
+   `MemoryFs` mounted at `/workspace` (no custom protocol; unkernel serves it
+   over 9p; **unkernel is source-of-truth inside the guest**).
+2. The command runs as `sh -c` in `/workspace`.
+3. Afterward the mount is re-read: UTF-8 → text; otherwise base64 `binary:true`.
+4. `App.syncGuestFiles()` applies creates/updates/deletes to IndexedDB, stores
    binaries with `writeBinaryFile()` (a Blob, not base64), prunes empty
-   directories, and refreshes Monaco models. Media opens in the preview; other
-   binaries open a metadata/download dialog instead of Monaco.
+   directories, refreshes Monaco. Media opens in preview; other binaries open a
+   metadata/download dialog. No 20 MiB mirror limit; no `/tmp/flaxia-work`.
 
 The sync is last-write-wins. A dirty editor is saved before a Linux command, and
 the guest is authoritative for the command that just ran.

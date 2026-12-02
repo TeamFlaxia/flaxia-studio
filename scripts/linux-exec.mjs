@@ -6,8 +6,6 @@ await page.addInitScript(() => {
   localStorage.setItem(
     'flaxia_studio_settings',
     JSON.stringify({
-      linuxManifestUrl: 'linux/manifest-full.json',
-      linuxNetwork: false,
       theme: 'light',
       fontSize: 13,
       tabSize: 2,

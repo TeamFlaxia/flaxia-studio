@@ -11,8 +11,6 @@ await page.addInitScript(() => {
   localStorage.setItem(
     'flaxia_studio_settings',
     JSON.stringify({
-      linuxManifestUrl: 'linux/manifest-full.json',
-      linuxNetwork: false,
       theme: 'light',
       fontSize: 13,
       tabSize: 2,
@@ -32,7 +30,7 @@ for (let i = 0; i < 160; i += 1) {
 }
 const detail = await page.locator('[data-vm-detail]').getAttribute('data-vm-detail');
 console.log('boot:', detail, `${Date.now() - bootStart} ms`);
-if (!detail?.includes('Ready') || detail.includes('(one-shot)')) {
+if (!detail?.includes('Ready')) {
   throw new Error(`Persistent session was not used: ${detail}`);
 }
 

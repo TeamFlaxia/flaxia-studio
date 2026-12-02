@@ -1,8 +1,9 @@
 # Flaxia Studio
 
 A Monaco-based browser IDE that keeps the Flaxia design language, previews web
-projects in a sandboxed **Test Play** pane, and runs a Debian Linux workspace
-through [container2wasm](https://github.com/container2wasm/container2wasm).
+projects in a sandboxed **Test Play** pane, and runs a **NextraOS** (Debian 13
+aarch64) workspace through [unkernel](https://github.com/TeamFlaxia/unkernel)
+(our fork: real Linux kernel → WebAssembly, aarch64 user-space emulation).
 
 Flaxia Studio is an independent app (`studio.flaxia.app`) that inherits the
 quiet-craft surface language of Flaxia: emerald accents, 1px hairlines,
@@ -23,7 +24,7 @@ quiet-craft surface language of Flaxia: emerald accents, 1px hairlines,
 - Light / dark / system themes with FOUC-free boot
 - **Test Play**: run the workspace `index.html` in a sandboxed preview **tab**,
   with a ~450 ms auto reload after every save
-- container2wasm Debian Linux in a Web Worker (a sub-feature, not the focus)
+- unkernel NextraOS (Debian 13 aarch64) Linux on WebAssembly (a sub-feature, not the focus)
 - A terminal that routes commands to Linux once it is booted
 - A **persistent Linux session**: boot once, then commands run in the same guest
   (~0.7 s instead of ~3 s per command; gcc itself remains CPU-bound)
@@ -40,18 +41,10 @@ npm run dev
 
 Open <http://localhost:4173>.
 
-The editor works immediately. The Linux panel needs an image:
-
-```bash
-# Option A: lightweight Alpine Python image for fast local boots (~145 MB)
-npm run fetch:linux-lite
-
-# Optional: the full Debian + gcc image (~440 MB)
-npm run fetch:linux-full
-
-# Option B: build the Flaxia image (Docker + buildx + c2w required)
-npm run build:linux
-```
+The editor works immediately. The Linux panel needs **NextraOS** (`nextra.erofs`, Debian 13 aarch64 + gcc),
+built in [TeamFlaxia/unkernel](https://github.com/TeamFlaxia/unkernel)
+(`guest/build.sh distro nextra`) and hosted same-origin at `nextra.erofs`. See
+[`docs/linux-image.md`](docs/linux-image.md). Requires JSPI; no server.
 
 Then click **Boot Linux** in the top bar, or run `boot` in the terminal.
 
@@ -145,17 +138,9 @@ and `flaxia/sandbox/zip-preview.js`):
 
 ## Performance
 
-The runtime uses two paths:
-
-| Path               | Use                                   | Cost                              |
-| ------------------ | ------------------------------------- | --------------------------------- |
-| Persistent session | Normal commands                       | ~0.7 s per command after one boot |
-| One-shot WASI      | Network commands and session fallback | ~3 s boot per command             |
-
-JIT (container2wasm's `--to-js` QEMU/Wasm path) is not enabled yet: the current
-prebuilt images are WASI/Bochs images, and a QEMU image needs a separate
-`c2w --to-js` artifact plus an Emscripten runtime. The session path removes the
-per-command boot cost, which is the largest fixed overhead today.
+Single persistent unkernel VM. Boot once; commands run in the same guest. The
+real Linux kernel runs at native wasm speed; only aarch64 user space is emulated
+(kwemu interpreter + wasm JIT tier). No per-command boot, no one-shot fallback.
 
 ## Scripts
 
@@ -167,17 +152,11 @@ npm run lint           # Biome
 npm run typecheck      # tsc --noEmit
 npm test               # node:test (path, zip, workspace)
 npm run test:e2e       # Playwright workspace smoke test against the preview server
-npm run test:linux     # Boot the full Debian image and run gcc in the browser
+npm run test:linux     # Boot NextraOS and run gcc in the browser
 npm run test:exec      # Compile and run a.out as two separate commands
-npm run test:session   # Verify the persistent session (gcc → a.out)
+npm run test:session   # Verify the persistent unkernel session (gcc → a.out)
 npm run test:menu      # Verify Monaco context menu surfaces in light/dark
-npm run test:net       # Boot Lite, run `fetch`, and verify the Fetch proxy
-npm run test:manifest  # Legacy '/linux/manifest.json' settings fall back to auto
 npm run test:csp       # Strict CSP smoke test against scripts/serve-dist.mjs (port 4174)
-npm run fetch:linux-lite
-npm run fetch:linux-full
-npm run build:linux
-npm run verify:linux
 ```
 
 `test:e2e` expects `npm run preview -- --port 4173` to be running.
@@ -192,7 +171,7 @@ Main thread
   command palette / explorer / settings
         │ MessagePort (worker messages)
 Dedicated module worker
-  container2wasm WASI image
+  unkernel NextraOS image
   browser_wasi_shim (vendored)
   /workspace preopen (text files)
         │
@@ -201,22 +180,16 @@ R2 / static assets
 ```
 
 - Linux runs in a module worker so the editor stays responsive.
-- The workspace is a preopened directory at `/workspace` (virtio-9p in the
-  guest). Commands run in a writable `/tmp/flaxia-work` copy so compiled
+- The workspace is a read-write `MemoryFs` mounted at `/workspace`. Commands run in a writable `/tmp/flaxia-work` copy so compiled
   binaries can execute, then the result is mirrored back.
 - UTF-8 text files and binary artifacts (≤ 20 MiB each) are mirrored. Workspace
   binaries are stored as Blobs (so media is not base64); files above 20 MiB are
   not mirrored into the Linux guest. They are shown with a type icon and can be
   downloaded or exported in the ZIP. Empty directories are not preserved by
   command-mode sync.
-- The browser Fetch proxy (`c2w-net-proxy`) is available for commands that need
-  the network (`fetch`, `curl`, `apk`, `pip`, URLs, …). It restarts Linux with
-  DHCP, so a network command takes roughly 20–30 s on the current WASI image.
-  Third-party servers must send CORS headers; Alpine's package CDN does not, so
-  `apk add` is blocked by the browser. Use the Full image or build packages into
-  the image instead.
-  Normal offline commands stay fast. Disable it in Settings for a pure offline
-  session.
+- **No networking.** No server, no Wisp, no Fetch proxy; `net` is not passed.
+  The workspace Linux is offline. Packages needed inside Linux must ship in
+  NextraOS.
 
 See [`docs/architecture.md`](docs/architecture.md),
 [`docs/linux-image.md`](docs/linux-image.md), and
@@ -249,5 +222,6 @@ never granted — and the studio page itself never embeds a `blob:` frame.
   interactive TUI programs are not supported.
 - The terminal panel is hidden on narrow mobile layouts; the editor and mobile
   sidebar drawer remain available.
-- container2wasm is experimental and CPU emulation is slow. The demo image boots
-  in a few seconds from cache; large compiles take noticeably longer.
+- unkernel is experimental. Only aarch64 user space is emulated (with a wasm
+  JIT); pure computation is behind native, but syscalls/fork are fast. Requires
+  JSPI + cross-origin isolation.

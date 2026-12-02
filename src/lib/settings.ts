@@ -8,8 +8,6 @@ export interface Settings {
   autoSave: boolean;
   minimap: boolean;
   playAutoReload: boolean;
-  linuxNetwork: boolean;
-  linuxManifestUrl: string;
   defaultBottomTab: BottomPanelTab;
 }
 
@@ -23,8 +21,6 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSave: true,
   minimap: true,
   playAutoReload: true,
-  linuxNetwork: true,
-  linuxManifestUrl: 'auto',
   defaultBottomTab: 'timeline',
 };
 
@@ -40,9 +36,6 @@ export function loadSettings(): Settings {
       tabSize: clamp(parsed.tabSize ?? DEFAULT_SETTINGS.tabSize, 1, 8),
       defaultBottomTab: parsed.defaultBottomTab === 'terminal' ? 'terminal' : 'timeline',
     };
-    // v0.1 shipped with this as the implicit default. Auto still tries the
-    // production manifest first, then falls back to the lite/full demos.
-    if (settings.linuxManifestUrl === '/linux/manifest.json') settings.linuxManifestUrl = 'auto';
     return settings;
   } catch {
     return { ...DEFAULT_SETTINGS };
