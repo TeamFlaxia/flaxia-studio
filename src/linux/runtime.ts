@@ -15,7 +15,7 @@ import { bytesToBase64 } from '../fs/base64';
 import type { Workspace } from '../fs/workspace';
 
 /** NextraOS: Debian 13 aarch64 + gcc/git/python3, served same-origin. Built in TeamFlaxia/unkernel. */
-export const NEXTAROS_DISTRO_URL = `${import.meta.env.BASE_URL}nextra.erofs`;
+export const NEXTRAOS_DISTRO_URL = `${import.meta.env.BASE_URL}nextra.erofs`;
 const WORKSPACE_MOUNT = '/workspace';
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -90,7 +90,7 @@ export class LinuxRuntime {
       if (workspace) await syncWorkspaceToGuest(mem, workspace);
       const vm = await createKernel({
         // kernel: default bundled unkernel.wasm (same-origin), handled by unkernel
-        distro: NEXTAROS_DISTRO_URL,
+        distro: NEXTRAOS_DISTRO_URL,
         mounts: { [WORKSPACE_MOUNT]: mem },
         // No `net`: no server, offline. CSP/JSPI are unkernel's requirements.
         onProgress: (p) => {
