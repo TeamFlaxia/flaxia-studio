@@ -251,3 +251,18 @@ never granted — and the studio page itself never embeds a `blob:` frame.
   sidebar drawer remain available.
 - container2wasm is experimental and CPU emulation is slow. The demo image boots
   in a few seconds from cache; large compiles take noticeably longer.
+
+## Credits
+
+See [THIRD_PARTY.md](THIRD_PARTY.md) for the full notices. The main projects:
+
+- [Monaco Editor](https://github.com/microsoft/monaco-editor) (Microsoft) — editor and language services
+- [container2wasm](https://github.com/container2wasm/container2wasm) — Linux → WebAssembly
+- [browser_wasi_shim](https://github.com/bjorn3/browser_wasi_shim) (bjorn3) — WASI host in the browser
+- [xterm.js](https://github.com/xtermjs/xterm.js) — terminal UI
+- [Lucide](https://lucide.dev/) / [fflate](https://github.com/101arrowz/fflate) — icons and ZIP handling
+- [Vite](https://vite.dev/) / [Playwright](https://playwright.dev/) / [Biome](https://biomejs.dev/) / [TypeScript](https://www.typescriptlang.org/) — tooling
+
+The Linux images bundled by container2wasm include emulator and guest OS code
+(Bochs/QEMU, Linux, GRUB, runc, BusyBox and the image's packages); their notices
+ship inside the image under `/usr/share/doc/*/copyright`.
